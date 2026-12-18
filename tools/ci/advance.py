@@ -49,6 +49,9 @@ def write_clips():
 def transcribe():
     source = json.loads((FOLDER / "source.json").read_text())
     url = source["url"]
+    # Pick a player client YouTube will answer from this machine, and put it in yt-dlp's config so
+    # prepare.py's section fetches use it too.
+    run([PY, "tools/ci/youtube.py", url], cwd=ROOT)
     # YouTube's own auto-captions carry per-word timings and cost nothing to fetch: try them first.
     subprocess.run([PY, "-m", "yt_dlp", "--skip-download", "--write-auto-subs",
                     "--sub-langs", "en-orig,en", "--sub-format", "vtt",
