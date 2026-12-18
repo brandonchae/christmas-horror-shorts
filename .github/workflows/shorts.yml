@@ -1,0 +1,113 @@
+name: Shorts
+
+# One push runs the pipeline as far as the committed inputs allow. The two steps that need an
+# agent - picking the moments and writing each edit plan - happen outside the runner, so the
+# run stops there and continues on the next push once moments.json / plan.json are committed.
+on:
+  push:
+    paths:
+      - podcasts/**
+      - public/podcast-shorts/**
+      - src/**
+      - tools/**
+      - package.json
+      - .github/workflows/shorts.yml
+  workflow_dispatch:
+
+concurrency:
+  group: shorts
+  cancel-in-progress: false
+
+jobs:
+  shorts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skip until there is a source
+        id: gate
+        run: |
+          if [ -f podcasts/caseoh-christmas-horror/source.json ]; then echo "go=1" >> "$GITHUB_OUTPUT"
+          else echo "go=" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.go
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go
+        with:
+          python-version: "3.11"
+
+      - name: Cache the virtualenv, Whisper weights, npm and Chrome
+        if: steps.gate.outputs.go
+        uses: actions/cache@v4
+        with:
+          path: |
+            .venv
+            ~/.cache/huggingface
+            tools/models
+            node_modules
+            ~/.cache/remotion
+          key: snipshorts-${{ runner.os }}-${{ hashFiles('tools/podcast/requirements.txt', 'package.json') }}
+
+      - name: System tools
+        if: steps.gate.outputs.go
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg \
+            libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 \
+            libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 libpango-1.0-0 libcairo2 \
+            fonts-liberation
+          python -m pip install -q --upgrade pip uv
+
+      - name: Python packages
+        if: steps.gate.outputs.go
+        run: |
+          [ -x .venv/bin/python ] || uv venv --python 3.11 .venv
+          uv pip install --python .venv/bin/python -r tools/podcast/requirements.txt
+
+      - name: YuNet face detector (OpenCV Zoo, MIT, 230 KB)
+        if: steps.gate.outputs.go
+        run: |
+          Y=tools/models/yunet/face_detection_yunet_2023mar.onnx
+          [ -f "$Y" ] || { mkdir -p "$(dirname "$Y")"; curl -sSL --retry 3 -o "$Y" \
+            https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx; }
+
+      - name: Node packages
+        if: steps.gate.outputs.go
+        run: npm install --no-audit --no-fund --loglevel=error
+
+      - name: Advance the pipeline
+        if: steps.gate.outputs.go
+        env:
+          SLUG: caseoh-christmas-horror
+          COUNT: "5"
+        run: .venv/bin/python tools/ci/advance.py
+
+      - name: Commit what this stage produced
+        if: steps.gate.outputs.go
+        run: |
+          git config user.name "shorts-bot"
+          git config user.email "shorts-bot@users.noreply.github.com"
+          git add -A podcasts public/podcast-shorts src/compositions/PodcastShort/clips.ts
+          if git diff --cached --quiet; then echo "nothing new to commit"; exit 0; fi
+          git commit -m "shorts: $(git diff --cached --name-only | xargs -n1 basename | tr '\n' ' ')"
+          git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
+          git push
+
+      - name: Keep the renders and QA sheets
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shorts
+          path: |
+            out/podcast-shorts/**/*.mp4
+            out/podcast-shorts/**/*.png
+            out/track-*.jpg
+          if-no-files-found: ignore
+          retention-days: 14

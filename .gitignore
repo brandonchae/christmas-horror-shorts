@@ -1,0 +1,15 @@
+node_modules/
+.venv/
+out/
+
+# Fetched media (large; rebuilt by the pipeline). Transcripts, clip data and edit plans stay
+# in git, because the steps that need an agent run outside the runner and feed the next stage.
+podcasts/*/source.mp4
+podcasts/*/source.mkv
+podcasts/*/source.webm
+podcasts/*/src.vtt
+podcasts/*/src.*.vtt
+public/podcast-shorts/*/source.mp4
+public/podcast-shorts/*/raw.mp4
+public/podcast-shorts/*/sfx.wav
+tools/models/
