@@ -49,23 +49,37 @@ def write_clips():
 def transcribe():
     source = json.loads((FOLDER / "source.json").read_text())
     url = source["url"]
-    # Pick a player client YouTube will answer from this machine, and put it in yt-dlp's config so
-    # prepare.py's section fetches use it too.
-    run([PY, "tools/ci/youtube.py", url], cwd=ROOT)
-    # YouTube's own auto-captions carry per-word timings and cost nothing to fetch: try them first.
-    subprocess.run([PY, "-m", "yt_dlp", "--skip-download", "--write-auto-subs",
-                    "--sub-langs", "en-orig,en", "--sub-format", "vtt",
-                    "-o", str(FOLDER / "src"), url], cwd=ROOT)
-    vtt = sorted(FOLDER.glob("src*.vtt"))
-    if vtt:
-        print(f"auto-captions: {vtt[0].name}", flush=True)
-        run([PY, "tools/podcast/vtt_words.py", vtt[0], FOLDER / "words.json"], cwd=ROOT)
+
+    # A captions file committed by hand wins: YouTube refuses the runner's IP, so fetch the
+    # captions from a browser that YouTube answers and drop them in here.
+    given = sorted(list(FOLDER.glob("captions*.vtt")) + list(FOLDER.glob("captions*.json")))
+    if given:
+        print(f"using committed captions: {given[0].name}", flush=True)
+        run([PY, "tools/ci/captions.py", given[0], FOLDER / "words.json"], cwd=ROOT)
     else:
-        # No captions on the video: a 720p copy and Whisper.
-        print("no auto-captions; falling back to Whisper", flush=True)
-        run([PY, "-m", "yt_dlp", "-f", "bv*[height<=720]+ba", "--merge-output-format", "mp4",
-             "-o", FOLDER / "source.mp4", url], cwd=ROOT)
-        run([PY, "tools/podcast/transcribe.py", FOLDER / "source.mp4", FOLDER / "words.json"], cwd=ROOT)
+        # Pick a player client YouTube will answer from this machine, and put it in yt-dlp's
+        # config so prepare.py's section fetches use it too.
+        probe = subprocess.run([PY, "tools/ci/youtube.py", url], cwd=ROOT)
+        if probe.returncode != 0:
+            print("stage=blocked-youtube: YouTube refuses this machine's IP. Commit "
+                  f"{FOLDER.name}/captions.en.vtt (browser download) or run with a cookies file.",
+                  flush=True)
+            return
+        # YouTube's own auto-captions carry per-word timings and cost nothing to fetch.
+        subprocess.run([PY, "-m", "yt_dlp", "--skip-download", "--write-auto-subs",
+                        "--sub-langs", "en-orig,en", "--sub-format", "vtt",
+                        "-o", str(FOLDER / "src"), url], cwd=ROOT)
+        vtt = sorted(FOLDER.glob("src*.vtt"))
+        if vtt:
+            print(f"auto-captions: {vtt[0].name}", flush=True)
+            run([PY, "tools/podcast/vtt_words.py", vtt[0], FOLDER / "words.json"], cwd=ROOT)
+        else:
+            # No captions on the video: a 720p copy and Whisper.
+            print("no auto-captions; falling back to Whisper", flush=True)
+            run([PY, "-m", "yt_dlp", "-f", "bv*[height<=720]+ba", "--merge-output-format", "mp4",
+                 "-o", FOLDER / "source.mp4", url], cwd=ROOT)
+            run([PY, "tools/podcast/transcribe.py", FOLDER / "source.mp4", FOLDER / "words.json"], cwd=ROOT)
+
     # A compact, one-line-per-cue transcript: what the moment picker reads.
     words = json.loads((FOLDER / "words.json").read_text())
     (FOLDER / "transcript.txt").write_text(
@@ -119,6 +133,8 @@ def main():
 
     if not (FOLDER / "words.json").exists():
         transcribe()
+        if not (FOLDER / "words.json").exists():
+            return
     if not (FOLDER / "moments.json").exists():
         print("stage=waiting-moments", flush=True)
         return

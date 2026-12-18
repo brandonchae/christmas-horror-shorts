@@ -1,0 +1,63 @@
+name: Renderer selftest
+
+# Renders a synthetic 8 s clip through the real PodcastShort composition, so the Chrome,
+# font, caption, graphics, SFX, loudness and contact-sheet steps are proven without needing
+# a source video (and without YouTube answering this machine).
+on:
+  workflow_dispatch:
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache the virtualenv, npm and Chrome
+        uses: actions/cache@v4
+        with:
+          path: |
+            .venv
+            node_modules
+            ~/.cache/remotion
+          key: selftest-${{ runner.os }}-${{ hashFiles('tools/podcast/requirements.txt', 'package.json') }}
+
+      - name: System tools
+        run: |
+          sudo apt-get update -qq
+          CHROME_LIBS="libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0
+            libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 fonts-liberation"
+          ALSA=libasound2t64
+          apt-cache show libasound2t64 >/dev/null 2>&1 || ALSA=libasound2
+          sudo apt-get install -y -qq ffmpeg $CHROME_LIBS $ALSA
+          python -m pip install -q --upgrade pip uv
+
+      - name: Python packages
+        run: |
+          [ -x .venv/bin/python ] || uv venv --python 3.11 .venv
+          uv pip install --python .venv/bin/python -r tools/podcast/requirements.txt
+
+      - name: Node packages
+        run: npm install --no-audit --no-fund --loglevel=error
+
+      - name: Render the test clip
+        run: |
+          npx remotion browser ensure
+          .venv/bin/python tools/ci/selftest.py
+
+      - name: Keep the result
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest
+          path: out/podcast-shorts/selftest/
+          if-no-files-found: ignore
+          retention-days: 7
