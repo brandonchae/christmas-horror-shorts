@@ -5,6 +5,10 @@ name: Renderer selftest
 # a source video (and without YouTube answering this machine).
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - tools/ci/selftest.py
+      - .github/workflows/selftest.yml
 
 jobs:
   selftest:
