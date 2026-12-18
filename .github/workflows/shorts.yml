@@ -59,10 +59,12 @@ jobs:
         if: steps.gate.outputs.go
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg \
-            libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 \
-            libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 libpango-1.0-0 libcairo2 \
-            fonts-liberation
+          # The Chrome libraries Remotion's headless browser needs (24.04 names ALSA libasound2t64).
+          CHROME_LIBS="libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0
+            libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 fonts-liberation"
+          ALSA=libasound2t64
+          apt-cache show libasound2t64 >/dev/null 2>&1 || ALSA=libasound2
+          sudo apt-get install -y -qq ffmpeg $CHROME_LIBS $ALSA
           python -m pip install -q --upgrade pip uv
 
       - name: Python packages
