@@ -84,6 +84,12 @@ jobs:
         if: steps.gate.outputs.go
         run: npm install --no-audit --no-fund --loglevel=error
 
+      - name: yt-dlp's JavaScript runtime (solves YouTube's player challenges)
+        if: steps.gate.outputs.go
+        run: |
+          curl -fsSL https://deno.land/install.sh | sh -s -- -y
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
+
       - name: Advance the pipeline
         if: steps.gate.outputs.go
         env:
